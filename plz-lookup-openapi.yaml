@@ -1,0 +1,209 @@
+openapi: 3.0.3
+info:
+  title: PLZ-Ort Lookup Demo Service
+  description: >
+    Einfacher REST-Service zur Abfrage von Ortschaften anhand der Postleitzahl (PLZ).
+    Optimiert für API-Gateway-Demos (Routing, Caching, Rate-Limiting, Parameter-Validierung).
+  version: 1.0.0
+  contact:
+    name: API Demo Team
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Lokales Demo-Backend
+  - url: https://httpbin.org/anything/plz-service/v1
+    description: API Gateway Endpoint
+  - url: https://gateway.example.com/plz-service/v1
+    description: API Gateway Endpoint
+
+tags:
+  - name: PLZ-Lookup
+    description: Abfrage von Postleitzahlen und Ortschaften
+  - name: System
+    description: Betriebs- und Health-Endpunkte
+
+paths:
+  /locations/{zip}:
+    get:
+      tags:
+        - PLZ-Lookup
+      summary: Ort anhand einer Postleitzahl abrufen
+      description: Liefert Ortsname, Kanton/Bundesland und Koordinaten zu einer gegebenen PLZ.
+      operationId: getLocationByZip
+      parameters:
+        - name: zip
+          in: path
+          required: true
+          description: 4- bis 5-stellige Postleitzahl (z. B. 1715 für Giffers oder 3000 für Bern)
+          schema:
+            type: string
+            pattern: '^[0-9]{4,5}$'
+            example: "1715"
+        - name: country
+          in: query
+          required: false
+          description: Optionaler ISO-Ländercode zur Eingrenzung
+          schema:
+            type: string
+            enum: [CH, DE, AT]
+            default: CH
+      responses:
+        '200':
+          description: Erfolgreiche Abfrage der PLZ-Daten
+          headers:
+            X-RateLimit-Remaining:
+              description: Verbleibende Requests im aktuellen Zeitfenster (für Gateway-Demos)
+              schema:
+                type: integer
+                example: 59
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationResponse'
+              examples:
+                giffers:
+                  summary: Beispiel Giffers (FR)
+                  value:
+                    zip: "1715"
+                    city: "Giffers"
+                    region: "FR"
+                    country: "CH"
+                    coordinates:
+                      lat: 46.7644
+                      lon: 7.2117
+                bern:
+                  summary: Beispiel Bern (BE)
+                  value:
+                    zip: "3000"
+                    city: "Bern"
+                    region: "BE"
+                    country: "CH"
+                    coordinates:
+                      lat: 46.9480
+                      lon: 7.4474
+        '400':
+          description: Ungültiges PLZ-Format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: "INVALID_ZIP_FORMAT"
+                message: "Die PLZ muss aus 4 bis 5 Ziffern bestehen."
+        '404':
+          description: Postleitzahl nicht gefunden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                code: "ZIP_NOT_FOUND"
+                message: "Keine Ortschaft zur PLZ 9999 gefunden."
+
+  /locations:
+    get:
+      tags:
+        - PLZ-Lookup
+      summary: Orte nach Namen suchen
+      description: Sucht Ortschaften anhand eines Teilstrings (ideal zum Testen von Query-Parametern und Caching).
+      operationId: searchLocations
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Suchbegriff für den Ortsnamen (mindestens 2 Zeichen)
+          schema:
+            type: string
+            minLength: 2
+            example: "Ber"
+        - name: limit
+          in: query
+          required: false
+          description: Maximale Anzahl der Ergebnisse
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+      responses:
+        '200':
+          description: Liste passender Ortschaften
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    example: 2
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/LocationResponse'
+
+  /health:
+    get:
+      tags:
+        - System
+      summary: Health-Check für Loadbalancer und Gateway
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service ist betriebsbereit
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "UP"
+                  timestamp:
+                    type: string
+                    format: date-time
+                    example: "2026-12-04T13:15:00Z"
+
+components:
+  schemas:
+    LocationResponse:
+      type: object
+      required:
+        - zip
+        - city
+        - region
+        - country
+      properties:
+        zip:
+          type: string
+          example: "1715"
+        city:
+          type: string
+          example: "Giffers"
+        region:
+          type: string
+          description: Kanton oder Bundesland (z. B. FR, BE, ZH)
+          example: "FR"
+        country:
+          type: string
+          example: "CH"
+        coordinates:
+          type: object
+          properties:
+            lat:
+              type: number
+              format: float
+              example: 46.7644
+            lon:
+              type: number
+              format: float
+              example: 7.2117
+
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
